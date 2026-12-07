@@ -25,6 +25,9 @@ import { } from './wiki/detail-image'
 import { obfuscateOutgoing } from './wiki/obfuscate'
 import { formatError } from './core/errors'
 import { registerConsolePanel } from './console/status'
+import { createChannelRuntime } from './channel/runtime'
+import { createChannelPoller } from './channel/service'
+import { registerChannelConsole } from './console/channel'
 
 export { getPrtsDayKey }
 export { Config }
@@ -100,6 +103,9 @@ export function apply(ctx: Context, config: RuntimeConfig, internals?: ApplyInte
   // 共享投递服务（miyako-delivery）：cron 调度、日切水位、日报群发、周报相册上传都走它。
   // 它是硬依赖（inject.required），Koishi 会等它就绪后再 apply 本插件。
   const delivery = requireDelivery(ctx)
+  const channelRuntime = createChannelRuntime({ ctx, config: resolved.channel, logger })
+  const channelPoller = createChannelPoller({ ctx, config: resolved.channel, runtime: channelRuntime, delivery, logger })
+  registerChannelConsole(ctx, channelRuntime, channelPoller)
   const gate = createDailyClaim({ nowProvider, delivery, logger })
   logger.info('已接入 miyako-delivery：定时调度、日切水位、日报群发与周报相册由其承担。')
   const search = new WikiSearchOrchestrator({ wikiClient, storyClient, storySearch, wiki, storyScopes: STORY_SCOPES, logger })
@@ -312,7 +318,8 @@ export function apply(ctx: Context, config: RuntimeConfig, internals?: ApplyInte
   }
   if (wiki.storySearchEnabled) schedule('剧情文本更新', wiki.storyUpdateCron, () => storyUpdater.runDue())
   if (wiki.digestEnabled) schedule('热点词条周报', wiki.digestCron, () => runWikiDigest(false))
+  if (resolved.channel.enabled) scheduledStops.push(channelPoller.start())
   ctx.on('dispose', () => { for (const stop of scheduledStops) stop() })
 
-  logger.info(`Miyako 游戏情报插件已加载。${scheduledCount} 个定时任务由 miyako-delivery 调度（东八区）；日报刷新 ${resolved.dailyCardEnabled ? resolved.refreshCron : '关闭'}；推送 ${resolved.scheduledPush.enabled ? resolved.scheduledPush.cron : '关闭'}。`)
+  logger.info(`Miyako 游戏情报插件已加载。${scheduledCount} 个定时任务由 miyako-delivery 调度（东八区）；日报刷新 ${resolved.dailyCardEnabled ? resolved.refreshCron : '关闭'}；推送 ${resolved.scheduledPush.enabled ? resolved.scheduledPush.cron : '关闭'}；动态频道 ${resolved.channel.enabled ? resolved.channel.pollCron : '关闭'}。`)
 }

@@ -36,6 +36,18 @@ export const Config = Schema.intersect([
     }).description('定时推送设置'),
   }).description('定时任务'),
   Schema.object({
+    channel: Schema.object({
+      enabled: Schema.boolean().default(false).description('罗德岛动态频道：开启后按 pollCron 轮询官方接口，有新动态时推送单张卡片。'),
+      channels: Schema.array(String).default([]).description('推送目标频道。OneBot/NapCat 群示例：onebot:11111111；多群点“添加项目”。'),
+      testChannel: Schema.string().default('').description('测试推送专用目标；留空使用 channels 的第一个。测试只发这里。'),
+      pollCron: Schema.string().default('0 12,20,23 * * *').description(`新动态轮询时间。\n${cronDescription}`),
+      pageSize: Schema.number().min(1).max(20).default(10).description('每轮最多检查多少条动态。'),
+      minIntervalMs: Schema.number().min(1000).max(60000).default(3000).description('两次官方接口请求的最小间隔（毫秒），用于降低风控概率。'),
+      sendMusicVoice: Schema.boolean().default(true).description('music 类型额外把 mp3 作为语音发送。'),
+      identityName: Schema.string().default('').description('卡片底部「Dr.xxx」身份行；留空使用登录账号昵称。'),
+    }).description('罗德岛动态频道'),
+  }).description('动态频道'),
+  Schema.object({
     wiki: Schema.object({
       language: Schema.string().default('cn').description('资料语言。'),
       storySearchEnabled: Schema.boolean().default(true).description('是否启用剧情/任务全文搜索。'),
@@ -93,6 +105,16 @@ export function resolveConfig(config: Partial<RuntimeConfig> = {}): RuntimeConfi
       cron: config.scheduledPush?.cron || `${config.scheduledPush?.minute ?? 10} ${config.scheduledPush?.hour ?? 8} * * *`,
       hour: config.scheduledPush?.hour,
       minute: config.scheduledPush?.minute,
+    },
+    channel: {
+      enabled: config.channel?.enabled ?? false,
+      channels: config.channel?.channels ?? [],
+      testChannel: config.channel?.testChannel || '',
+      pollCron: config.channel?.pollCron || '0 12,20,23 * * *',
+      pageSize: config.channel?.pageSize ?? 10,
+      minIntervalMs: config.channel?.minIntervalMs ?? 3000,
+      sendMusicVoice: config.channel?.sendMusicVoice ?? true,
+      identityName: config.channel?.identityName || '',
     },
     wiki: {
       mode: config.wiki?.mode || 'official',

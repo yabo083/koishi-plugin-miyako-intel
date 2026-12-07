@@ -7,6 +7,7 @@ export interface Config {
   refreshCron: string
   logLevel: LogLevel
   scheduledPush: ScheduledPushConfig
+  channel: ChannelConfig
   wiki: WarfarinWikiConfig
   /** 测试用时间覆盖 */
   now?: string
@@ -59,6 +60,25 @@ export interface WarfarinWikiConfig {
 export type WikiContextMode = 'link' | 'clipped' | 'full'
 
 export type WarfarinWikiMode = 'official' | 'anchor'
+
+export interface ChannelConfig {
+  /** 总开关：关闭后不轮询、不推送 */
+  enabled: boolean
+  /** 推送目标频道（onebot:群号） */
+  channels: string[]
+  /** 测试推送专用目标；测试不会广播到 channels */
+  testChannel?: string
+  /** 轮询新动态的 cron */
+  pollCron: string
+  /** 每轮拉取的动态条数 */
+  pageSize: number
+  /** 两次官方接口请求的最小间隔 */
+  minIntervalMs: number
+  /** music 类型是否额外下载 mp3 并作为语音发送 */
+  sendMusicVoice: boolean
+  /** 卡片底部身份行；留空使用登录账号昵称 */
+  identityName: string
+}
 
 export interface ScheduledPushConfig {
   enabled: boolean

@@ -40,6 +40,55 @@
       </div>
 
       <div class="miyako-intel-nav__section">
+        <div class="miyako-intel-nav__section-title">动态频道</div>
+        <div class="miyako-intel-nav__status">
+          <span>账号</span>
+          <strong>{{ channelStatus.nickname || (channelStatus.loggedIn ? '已登录' : '未登录') }}</strong>
+        </div>
+        <input v-model="channelPhone" class="miyako-intel-nav__input" placeholder="手机号" autocomplete="username">
+        <template v-if="!channelUseCode">
+          <input v-model="channelPassword" class="miyako-intel-nav__input" type="password" placeholder="密码" autocomplete="current-password">
+          <button type="button" class="miyako-intel-nav__action" :disabled="channelBusy" @click="loginPassword">
+            {{ channelBusy ? '登录中...' : '密码登录' }}
+          </button>
+        </template>
+        <template v-else>
+          <div class="miyako-intel-nav__inline">
+            <input v-model="channelCode" class="miyako-intel-nav__input" placeholder="短信验证码" inputmode="numeric">
+            <button type="button" class="miyako-intel-nav__action" :disabled="channelBusy || channelCountdown > 0" @click="sendChannelCode">
+              {{ channelCountdown > 0 ? `${channelCountdown}s` : '发送验证码' }}
+            </button>
+          </div>
+          <button type="button" class="miyako-intel-nav__action" :disabled="channelBusy" @click="loginChannelCode">
+            {{ channelBusy ? '登录中...' : '验证码登录' }}
+          </button>
+        </template>
+        <button type="button" class="miyako-intel-nav__link" @click="channelUseCode = !channelUseCode">
+          {{ channelUseCode ? '改用密码登录' : '改用短信验证码' }}
+        </button>
+        <button
+          type="button"
+          class="miyako-intel-nav__action"
+          :disabled="channelBusy"
+          @click="checkChannel"
+        >
+          {{ channelBusy ? '检查中...' : '立即检查新动态' }}
+        </button>
+        <button
+          type="button"
+          class="miyako-intel-nav__action"
+          :disabled="channelBusy"
+          @click="testPushChannel"
+        >
+          {{ channelBusy ? '推送中...' : '推送最新动态（测试）' }}
+        </button>
+        <button v-if="channelStatus.loggedIn" type="button" class="miyako-intel-nav__link" @click="logoutChannel">
+          退出登录
+        </button>
+        <div v-if="channelMessage" class="miyako-intel-nav__message">{{ channelMessage }}</div>
+      </div>
+
+      <div class="miyako-intel-nav__section">
         <div class="miyako-intel-nav__section-title">状态</div>
         <div class="miyako-intel-nav__status">
           <span>每日信笺</span>
@@ -150,6 +199,16 @@ const digestPreviewText = ref('')
 const isRunningDigest = ref(false)
 const digestRunText = ref('')
 
+const channelStatus = ref({ loggedIn: false, nickname: '', expiresAt: 0, enabled: false, channels: 0 })
+const channelPhone = ref('')
+const channelPassword = ref('')
+const channelCode = ref('')
+const channelUseCode = ref(false)
+const channelBusy = ref(false)
+const channelMessage = ref('')
+const channelCountdown = ref(0)
+let channelTimer: number | undefined
+
 const mouse = reactive({
   moving: false,
   top: 96,
@@ -229,6 +288,132 @@ async function previewWikiDigest() {
     digestPreviewText.value = '预览失败，请查看日志。'
   } finally {
     isPreviewingDigest.value = false
+  }
+}
+
+async function loadChannelStatus() {
+  if (!isOwn.value) return
+  try {
+    channelStatus.value = await send('miyako-intel/channel/status') as typeof channelStatus.value
+  } catch {
+    channelStatus.value.loggedIn = false
+  }
+}
+
+function startChannelCountdown() {
+  channelCountdown.value = 60
+  if (channelTimer) window.clearInterval(channelTimer)
+  channelTimer = window.setInterval(() => {
+    channelCountdown.value = Math.max(0, channelCountdown.value - 1)
+    if (channelCountdown.value <= 0 && channelTimer) {
+      window.clearInterval(channelTimer)
+      channelTimer = undefined
+    }
+  }, 1000)
+}
+
+async function loginPassword() {
+  if (channelBusy.value) return
+  channelBusy.value = true
+  channelMessage.value = ''
+  try {
+    const result = await send('miyako-intel/channel/login-password', {
+      phone: channelPhone.value.trim(),
+      password: channelPassword.value,
+    }) as { ok?: boolean; nickname?: string; message?: string }
+    if (result?.ok) {
+      channelPassword.value = ''
+      channelMessage.value = `已登录${result.nickname ? `：${result.nickname}` : ''}`
+      await loadChannelStatus()
+    } else {
+      channelMessage.value = result?.message || '登录失败。'
+    }
+  } catch {
+    channelMessage.value = '登录失败，请查看日志。'
+  } finally {
+    channelBusy.value = false
+  }
+}
+
+async function sendChannelCode() {
+  if (channelBusy.value || channelCountdown.value > 0) return
+  channelBusy.value = true
+  channelMessage.value = ''
+  try {
+    const result = await send('miyako-intel/channel/send-code', {
+      phone: channelPhone.value.trim(),
+    }) as { ok?: boolean; message?: string }
+    channelMessage.value = result?.message || (result?.ok ? '验证码已发送。' : '发送失败。')
+    if (result?.ok) startChannelCountdown()
+  } catch {
+    channelMessage.value = '发送失败，请查看日志。'
+  } finally {
+    channelBusy.value = false
+  }
+}
+
+async function loginChannelCode() {
+  if (channelBusy.value) return
+  channelBusy.value = true
+  channelMessage.value = ''
+  try {
+    const result = await send('miyako-intel/channel/login-code', {
+      phone: channelPhone.value.trim(),
+      code: channelCode.value.trim(),
+    }) as { ok?: boolean; nickname?: string; message?: string }
+    if (result?.ok) {
+      channelCode.value = ''
+      channelMessage.value = `已登录${result.nickname ? `：${result.nickname}` : ''}`
+      await loadChannelStatus()
+    } else {
+      channelMessage.value = result?.message || '登录失败。'
+    }
+  } catch {
+    channelMessage.value = '登录失败，请查看日志。'
+  } finally {
+    channelBusy.value = false
+  }
+}
+
+async function checkChannel() {
+  if (channelBusy.value) return
+  channelBusy.value = true
+  channelMessage.value = ''
+  try {
+    const result = await send('miyako-intel/channel/check') as { ok?: boolean; message?: string }
+    channelMessage.value = result?.message || (result?.ok ? '已检查。' : '检查失败。')
+    await loadChannelStatus()
+  } catch {
+    channelMessage.value = '检查失败，请查看日志。'
+  } finally {
+    channelBusy.value = false
+  }
+}
+
+async function testPushChannel() {
+  if (channelBusy.value) return
+  channelBusy.value = true
+  channelMessage.value = ''
+  try {
+    const result = await send('miyako-intel/channel/test-push') as { ok?: boolean; message?: string }
+    channelMessage.value = result?.message || (result?.ok ? '已推送。' : '推送失败。')
+  } catch {
+    channelMessage.value = '推送失败，请查看日志。'
+  } finally {
+    channelBusy.value = false
+  }
+}
+
+async function logoutChannel() {
+  channelBusy.value = true
+  try {
+    await send('miyako-intel/channel/logout')
+    channelMessage.value = '已退出动态频道账号。'
+    await loadChannelStatus()
+  } catch {
+    channelMessage.value = '退出失败，请查看日志。'
+  } finally {
+    channelBusy.value = false
   }
 }
 
@@ -356,6 +541,7 @@ watch(isOwn, (value) => {
   if (!value) return
   setTimeout(initObserver, 800)
   loadStatus()
+  loadChannelStatus()
   if (statusTimer) window.clearInterval(statusTimer)
   statusTimer = window.setInterval(loadStatus, 60000)
 }, { immediate: true })
@@ -371,6 +557,7 @@ onUnmounted(() => {
   window.removeEventListener('touchend', endMove)
   observer?.disconnect()
   if (statusTimer) window.clearInterval(statusTimer)
+  if (channelTimer) window.clearInterval(channelTimer)
 })
 </script>
 
@@ -512,6 +699,47 @@ onUnmounted(() => {
   opacity: .65;
 }
 
+.miyako-intel-nav__input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--k-card-border);
+  border-radius: 6px;
+  background: var(--k-card-bg);
+  color: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.miyako-intel-nav__inline {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.miyako-intel-nav__inline .miyako-intel-nav__input {
+  flex: 1;
+  min-width: 0;
+}
+
+.miyako-intel-nav__link {
+  display: block;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--k-text-secondary);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.miyako-intel-nav__link:hover {
+  color: var(--k-text-normal);
+}
+
 .miyako-intel-nav__message {
   padding: 2px 12px 8px;
   color: var(--k-text-light);
@@ -524,6 +752,26 @@ onUnmounted(() => {
   overflow-y: auto;
   white-space: pre-wrap;
   word-break: break-all;
+  scrollbar-width: thin;
+  scrollbar-color: var(--k-text-secondary) transparent;
+}
+
+.miyako-intel-nav__body::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+.miyako-intel-nav__scrollable::-webkit-scrollbar {
+  width: 4px;
+}
+
+.miyako-intel-nav__scrollable::-webkit-scrollbar-thumb {
+  background: var(--k-text-secondary);
+  border-radius: 2px;
+}
+
+.miyako-intel-nav__scrollable::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .miyako-intel-nav.is-collapsed {
